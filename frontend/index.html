@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Drawing Tutor</title>
+<style>
+/* ============ CSS Variables & Reset ============ */
+:root {
+  --bg: #1e1e1e; --panel: #252526; --sidebar: #252526;
+  --activity: #333333; --activity-active: #37373d;
+  --border: #3c3c3c; --text: #cccccc; --dim: #858585;
+  --accent: #4da6ff; --error: #f44747; --warn: #cca700;
+  --success: #4ec9b0; --hover: #2a2d2e; --selected: #094771;
+  --activity-width: 48px; --sidebar-width: 260px; --chat-width: 340px;
+  --toolbar-h: 36px; --status-h: 24px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, 'Segoe UI', 'Noto Sans SC', sans-serif;
+  background: var(--bg); color: var(--text); overflow: hidden; height: 100vh; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #424242; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #555; }
+
+/* ============ Layout ============ */
+#app { display: flex; height: 100vh; }
+#activity-bar { width: var(--activity-width); background: var(--activity);
+  display: flex; flex-direction: column; align-items: center; padding-top: 8px;
+  flex-shrink: 0; border-right: 1px solid var(--border); z-index: 10; }
+#sidebar { width: var(--sidebar-width); background: var(--sidebar);
+  display: flex; flex-direction: column; flex-shrink: 0;
+  border-right: 1px solid var(--border); overflow: hidden; }
+#main-area { flex: 1; display: flex; flex-direction: column;
+  background: var(--bg); overflow: hidden; min-width: 300px; }
+#chat-panel { width: var(--chat-width); background: var(--sidebar);
+  display: flex; flex-direction: column; flex-shrink: 0;
+  border-left: 1px solid var(--border); overflow: hidden; }
+
+/* Resize handles */
+.resize-handle { width: 4px; cursor: col-resize; flex-shrink: 0;
+  background: transparent; transition: background .2s; z-index: 5; }
+.resize-handle:hover, .resize-handle.active { background: var(--accent); }
+
+/* ============ Activity Bar ============ */
+.activity-btn { width: 48px; height: 48px; display: flex; align-items: center;
+  justify-content: center; cursor: pointer; color: #858585; font-size: 22px;
+  position: relative; border: none; background: none; transition: .15s; }
+.activity-btn:hover { color: #ccc; }
+.activity-btn.active { color: #fff; }
+.activity-btn.active::before { content: ''; position: absolute; left: 0; top: 6px;
+  bottom: 6px; width: 2px; background: #fff; border-radius: 1px; }
+.activity-btn .tooltip { display: none; position: absolute; left: 56px;
+  background: #383838; color: #eee; padding: 4px 10px; border-radius: 4px;
+  font-size: 12px; white-space: nowrap; z-index: 100; border: 1px solid #555; }
+.activity-btn:hover .tooltip { display: block; }
+
+/* ============ Sidebar ============ */
+.sidebar-header { padding: 10px 14px; font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.8px; color: #bbb;
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.sidebar-header .actions { display: flex; gap: 4px; }
+.icon-btn { width: 24px; height: 24px; border: none; background: none;
+  color: #999; cursor: pointer; font-size: 14px; border-radius: 4px;
+  display: flex; align-items: center; justify-content: center; }
+.icon-btn:hover { background: #3a3a3a; color: #ddd; }
+.file-list { flex: 1; overflow-y: auto; padding: 4px 0; }
+.file-section { padding: 4px 0; }
+.file-section-title { padding: 4px 14px; font-size: 11px; font-weight: 700;
+  color: #999; display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+.file-section-title:hover { color: #ccc; }
+.file-section-title .arrow { font-size: 10px; transition: .15s; width: 12px; }
+.file-section-title.collapsed .arrow { transform: rotate(-90deg); }
+.file-item { padding: 4px 14px 4px 28px; font-size: 13px; color: #ccc;
+  cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: flex; align-items: center; gap: 6px; }
+.file-item:hover { background: var(--hover); }
+.file-item.active { background: var(--selected); }
+.file-item .icon { font-size: 14px; flex-shrink: 0; }
+.file-item .name { overflow: hidden; text-overflow: ellipsis; }
+.section-content { overflow: hidden; }
+.section-content.collapsed { display: none; }
+.empty-hint { padding: 8px 14px 8px 28px; font-size: 12px; color: #666; font-style: italic; }
+.upload-drop-zone { margin: 8px; padding: 16px; border: 1px dashed #555;
+  border-radius: 6px; text-align: center; color: #888; font-size: 12px;
+  cursor: pointer; transition: .2s; }
+.upload-drop-zone:hover { border-color: var(--accent); color: #aaa; }
+.upload-drop-zone.dragover { background: #1a3a5c; border-color: var(--accent); }
+
+/* ============ Main Area - Toolbar ============ */
+.toolbar { height: var(--toolbar-h); background: #2d2d2d; display: flex;
+  align-items: center; padding: 0 12px; gap: 8px; border-bottom: 1px solid var(--border);
+  flex-shrink: 0; }
+.toolbar-group { display: flex; align-items: center; gap: 4px; }
+.toolbar-group + .toolbar-group { margin-left: 8px; padding-left: 8px;
+  border-left: 1px solid #444; }
+.toolbar-btn { height: 28px; padding: 0 10px; border: none; background: none;
+  color: #ccc; cursor: pointer; font-size: 12px; border-radius: 4px;
+  display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.toolbar-btn:hover { background: #3a3a3a; }
+.toolbar-btn.active { background: #094771; color: #fff; }
+.toolbar-btn .sep { width: 1px; height: 16px; background: #444; margin: 0 2px; }
+.toolbar select { height: 28px; background: #3c3c3c; color: #ccc; border: 1px solid #555;
+  border-radius: 4px; padding: 0 8px; font-size: 12px; cursor: pointer; }
+.zoom-display { font-size: 12px; color: #aaa; min-width: 44px; text-align: center; }
+
+/* ============ Main Area - Viewer ============ */
+.viewer { flex: 1; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; position: relative; background: #121212;
+  background-image: radial-gradient(circle, #2a2a2a 1px, transparent 1px);
+  background-size: 20px 20px; }
+.viewer img { max-width: 100%; max-height: 100%; object-fit: contain;
+  transition: transform .1s ease-out; user-select: none;
+  -webkit-user-drag: none; }
+.viewer.dragging { cursor: grabbing; }
+.viewer.dragging img { transition: none; }
+.compare-container { display: flex; width: 100%; height: 100%; }
+.compare-pane { flex: 1; display: flex; align-items: center; justify-content: center;
+  position: relative; overflow: hidden; }
+.compare-pane + .compare-pane { border-left: 2px solid var(--accent); }
+.compare-pane .label { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: rgba(0,0,0,.7); color: #ddd; padding: 3px 12px; border-radius: 10px;
+  font-size: 11px; pointer-events: none; z-index: 2; }
+.compare-pane img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.empty-viewer { color: #555; font-size: 14px; text-align: center; }
+.empty-viewer .big-icon { font-size: 48px; margin-bottom: 12px; display: block; }
+.viewer-context-menu { display: none; position: fixed; background: #2d2d2d;
+  border: 1px solid #555; border-radius: 6px; padding: 4px 0; z-index: 999;
+  min-width: 160px; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+.viewer-context-menu .menu-item { padding: 6px 16px; font-size: 13px; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; color: #ccc; }
+.viewer-context-menu .menu-item:hover { background: var(--selected); }
+.viewer-context-menu .divider { height: 1px; background: #444; margin: 4px 0; }
+
+/* ============ Status Bar ============ */
+.status-bar { height: var(--status-h); background: #007acc; color: #fff;
+  display: flex; align-items: center; padding: 0 10px; font-size: 12px;
+  flex-shrink: 0; gap: 16px; }
+.status-bar .left { flex: 1; }
+.status-bar .right { display: flex; gap: 12px; color: rgba(255,255,255,.8); }
+
+/* ============ Chat Panel ============ */
+.chat-header { padding: 10px 14px; font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.8px; color: #bbb;
+  border-bottom: 1px solid var(--border); flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between; }
+.chat-messages { flex: 1; overflow-y: auto; padding: 12px 12px 8px;
+  display: flex; flex-direction: column; gap: 10px; }
+.chat-msg { padding: 10px 12px; border-radius: 8px; font-size: 13px;
+  line-height: 1.65; animation: fadeIn .3s; max-width: 100%; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } }
+.chat-msg.teacher { background: #2a2520; border: 1px solid #4a3a2a;
+  align-self: flex-start; border-bottom-left-radius: 2px; }
+.chat-msg.finding-critical { background: #2a1f1f; border: 1px solid #5a2a2a;
+  align-self: flex-start; border-bottom-left-radius: 2px; }
+.chat-msg.finding-suggestion { background: #2a2618; border: 1px solid #5a4a1a;
+  align-self: flex-start; border-bottom-left-radius: 2px; }
+.chat-msg.system { background: #1e2a1e; border: 1px solid #2a4a2a;
+  align-self: center; font-size: 12px; color: #8a8; text-align: center; }
+.chat-msg.warning { background: #2a201b; border: 1px solid #5a3a1a;
+  align-self: flex-start; font-size: 12px; color: #e8b84b; }
+.chat-msg .msg-header { font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.5px; margin-bottom: 4px; }
+.chat-msg.teacher .msg-header { color: #d4a574; }
+.chat-msg.finding-critical .msg-header { color: #f48771; }
+.chat-msg.finding-suggestion .msg-header { color: #e5c07b; }
+.chat-msg .msg-action { margin-top: 6px; font-size: 12px; color: var(--accent); }
+.chat-empty { flex: 1; display: flex; align-items: center; justify-content: center;
+  color: #555; font-size: 13px; text-align: center; padding: 20px; }
+.chat-input-area { padding: 10px 12px; border-top: 1px solid var(--border);
+  display: flex; gap: 6px; flex-shrink: 0; }
+.chat-input-area select { flex: 1; height: 30px; background: #3c3c3c; color: #ccc;
+  border: 1px solid #555; border-radius: 4px; padding: 0 8px; font-size: 12px; }
+
+/* ============ Notifications ============ */
+.toast { position: fixed; top: 20px; right: 20px; padding: 10px 18px;
+  border-radius: 6px; font-size: 13px; z-index: 1000; animation: slideIn .3s;
+  box-shadow: 0 4px 12px rgba(0,0,0,.4); }
+@keyframes slideIn { from { opacity: 0; transform: translateX(40px); } }
+.toast.info { background: #1a3a5c; border: 1px solid #2a5a8c; color: #8cd; }
+.toast.error { background: #5c1a1a; border: 1px solid #8c2a2a; color: #f88; }
+.toast.success { background: #1a3a2a; border: 1px solid #2a5a3a; color: #8c8; }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- ============ Activity Bar ============ -->
+  <div id="activity-bar">
+    <button class="activity-btn active" data-panel="generate" title="参考图生成">
+      📷 <span class="tooltip">参考图生成</span>
+    </button>
+    <button class="activity-btn" data-panel="analyze" title="作品分析">
+      🔍 <span class="tooltip">作品分析</span>
+    </button>
+  </div>
+
+  <!-- Resize handle: sidebar ↔ main -->
+  <div class="resize-handle" id="resize-sidebar"></div>
+
+  <!-- ============ Sidebar (File Explorer) ============ -->
+  <div id="sidebar">
+    <div class="sidebar-header">
+      📁 文件浏览
+      <div class="actions">
+        <button class="icon-btn" id="btn-upload" title="上传图片">＋</button>
+        <button class="icon-btn" id="btn-refresh" title="刷新列表">↻</button>
+      </div>
+    </div>
+    <div class="upload-drop-zone" id="drop-zone">
+      📤 拖放图片到此处上传<br><small>或点击 ＋ 选择文件</small>
+    </div>
+    <div class="file-list" id="file-list">
+      <div class="file-section">
+        <div class="file-section-title" data-section="uploads">
+          <span class="arrow">▼</span> 📤 上传照片
+        </div>
+        <div class="section-content" id="section-uploads">
+          <div class="empty-hint">暂无照片，上传一张吧</div>
+        </div>
+      </div>
+      <div class="file-section">
+        <div class="file-section-title" data-section="outputs">
+          <span class="arrow">▼</span> 🖼️ 生成结果
+        </div>
+        <div class="section-content" id="section-outputs">
+          <div class="empty-hint">处理后会出现在这里</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Resize handle: main ↔ chat -->
+  <div class="resize-handle" id="resize-chat"></div>
+
+  <!-- ============ Main Area ============ -->
+  <div id="main-area">
+    <!-- Toolbar -->
+    <div class="toolbar" id="toolbar">
+      <!-- Image type selector -->
+      <div class="toolbar-group" id="group-type">
+        <span style="font-size:11px;color:#888;">视图:</span>
+        <select id="view-type">
+          <option value="original">📷 原图</option>
+          <option value="proportion">📏 比例图</option>
+          <option value="line-art">✏️ 线稿图</option>
+          <option value="three-tone">🎨 三色阶图</option>
+          <option value="grayscale-sketch">🖊️ 灰度素描</option>
+        </select>
+      </div>
+
+      <!-- Navigation -->
+      <div class="toolbar-group">
+        <button class="toolbar-btn" id="btn-prev" title="上一张 (←)">◀</button>
+        <span style="font-size:12px;color:#aaa;" id="img-counter">— / —</span>
+        <button class="toolbar-btn" id="btn-next" title="下一张 (→)">▶</button>
+      </div>
+
+      <!-- Compare mode -->
+      <div class="toolbar-group">
+        <button class="toolbar-btn" id="btn-compare" title="对比模式">🔲 对比</button>
+      </div>
+
+      <!-- Zoom -->
+      <div class="toolbar-group">
+        <button class="toolbar-btn" id="btn-zoom-out" title="缩小">－</button>
+        <span class="zoom-display" id="zoom-level">100%</span>
+        <button class="toolbar-btn" id="btn-zoom-in" title="放大">＋</button>
+        <button class="toolbar-btn" id="btn-zoom-fit" title="适应窗口">⊡</button>
+      </div>
+
+      <!-- Actions -->
+      <div class="toolbar-group">
+        <button class="toolbar-btn" id="btn-download" title="下载图片">⬇ 下载</button>
+      </div>
+
+      <!-- Generate/Analyze buttons -->
+      <div class="toolbar-group" id="group-actions" style="margin-left:auto;">
+        <button class="toolbar-btn active" id="btn-generate" style="background:var(--accent);color:#000;">⚡ 生成参考图</button>
+        <button class="toolbar-btn" id="btn-analyze-prop" style="display:none;">📏 分析比例</button>
+        <button class="toolbar-btn" id="btn-analyze-val" style="display:none;">⚫ 分析明暗</button>
+      </div>
+    </div>
+
+    <!-- Viewer -->
+    <div class="viewer" id="viewer">
+      <div class="empty-viewer">
+        <span class="big-icon">🖼️</span>
+        从左侧文件列表选择一张照片<br>
+        <small style="color:#444;">然后点击"生成参考图"或切换到分析模式</small>
+      </div>
+    </div>
+
+    <!-- Status Bar -->
+    <div class="status-bar">
+      <span class="left" id="status-left">就绪</span>
+      <span class="right">
+        <span id="status-mode">参考图生成模式</span>
+        <span id="status-img">—</span>
+      </span>
+    </div>
+  </div>
+
+  <!-- ============ Chat Panel ============ -->
+  <div id="chat-panel">
+    <div class="chat-header">💬 教师点评</div>
+    <div class="chat-messages" id="chat-messages">
+      <div class="chat-empty">选择照片并生成参考图或进行分析后，<br>画室老师的点评会出现在这里</div>
+    </div>
+    <div class="chat-input-area">
+      <select id="chat-analyze-type">
+        <option value="">— 选择分析类型 —</option>
+        <option value="proportion">📏 比例分析</option>
+        <option value="value">⚫ 黑白灰分析</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<!-- Context Menu -->
+<div class="viewer-context-menu" id="context-menu">
+  <div class="menu-item" data-action="download">⬇ 下载图片</div>
+  <div class="menu-item" data-action="copy">📋 复制图片地址</div>
+  <div class="divider"></div>
+  <div class="menu-item" data-action="zoom-in">🔍 放大</div>
+  <div class="menu-item" data-action="zoom-out">🔎 缩小</div>
+  <div class="menu-item" data-action="zoom-fit">⊡ 适应窗口</div>
+</div>
+
+<!-- Hidden file input -->
+<input type="file" id="hidden-file-input" accept="image/*" style="display:none;" multiple>
+<input type="file" id="hidden-ref-input" accept="image/*" style="display:none;">
+<input type="file" id="hidden-art-input" accept="image/*" style="display:none;">
+
+<script>
+// ====================== STATE ======================
+const state = {
+  mode: 'generate',        // 'generate' | 'analyze'
+  selectedFile: null,      // {name, url} of original photo (generate mode)
+  refFile: null,           // {name, url} of reference photo (analyze mode)
+  artFile: null,           // {name, url} of artwork (analyze mode)
+  generatedImages: {},     // {proportion, line_art, three_tone, grayscale_sketch}
+  currentView: 'original', // original | proportion | line-art | three-tone | grayscale-sketch
+  zoom: 1,
+  compareMode: false,
+  panX: 0, panY: 0, isPanning: false,
+  analysisResult: null,
+};
+
+const API = '';
+
+// ====================== DOM REFS ======================
+const $ = id => document.getElementById(id);
+
+// ====================== FILE LIST ======================
+async function refreshFileList() {
+  try {
+    const [uploads, outputs] = await Promise.all([
+      fetch(API + '/api/files?dir=uploads').then(r => r.json()),
+      fetch(API + '/api/files?dir=outputs').then(r => r.json()),
+    ]);
+    renderFileSection('section-uploads', uploads, 'uploads');
+    renderFileSection('section-outputs', outputs, 'outputs');
+  } catch(e) { toast('加载文件列表失败', 'error'); }
+}
+
+function renderFileSection(containerId, files, type) {
+  const c = $(containerId);
+  if (!files || !files.length) {
+    c.innerHTML = '<div class="empty-hint">' + (type === 'uploads' ? '暂无照片，上传一张吧' : '处理后会出现在这里') + '</div>';
+    return;
+  }
+  c.innerHTML = files.map(f => {
+    const icon = type === 'uploads' ? '🖼️' : f.name.includes('prop') ? '📏' :
+      f.name.includes('line') ? '✏️' : f.name.includes('three') ? '🎨' :
+      f.name.includes('sketch') ? '🖊️' : '🖼️';
+    // Highlight differently based on mode
+    let active = '';
+    let badge = '';
+    if (state.mode === 'generate') {
+      if (state.selectedFile && state.selectedFile.url === f.url) active = ' active';
+    } else {
+      if (state.refFile && state.refFile.url === f.url) { active = ' active'; badge = ' <span style="font-size:10px;color:#4da6ff;">[参考]</span>'; }
+      if (state.artFile && state.artFile.url === f.url) { active = ' active'; badge = ' <span style="font-size:10px;color:#f4a;">[作品]</span>'; }
+    }
+    return `<div class="file-item${active}" data-url="${f.url}" data-name="${f.name}" data-type="${type}">
+      <span class="icon">${icon}</span><span class="name">${f.name}${badge}</span></div>`;
+  }).join('');
+
+  // Click handlers
+  c.querySelectorAll('.file-item').forEach(el => {
+    el.addEventListener('click', () => selectFile(el.dataset.url, el.dataset.name, el.dataset.type));
+  });
+}
+
+// ====================== FILE SELECTION ======================
+async function selectFile(url, name, type) {
+  if (state.mode === 'generate') {
+    // Generate mode: single file selection
+    state.selectedFile = { url, name, type };
+    state.currentView = type === 'outputs' ? guessViewType(name) : 'original';
+    state.generatedImages = {};
+    state.analysisResult = null;
+    if (type === 'uploads') {
+      state.generatedImages.original = { url, name };
+    }
+    if (type === 'outputs') {
+      if (name.includes('proportion')) state.currentView = 'proportion';
+      else if (name.includes('lineart')) state.currentView = 'line-art';
+      else if (name.includes('threetone')) state.currentView = 'three-tone';
+      else if (name.includes('sketch')) state.currentView = 'grayscale-sketch';
+      state.generatedImages[state.currentView] = { url, name };
+    }
+    updateViewer();
+    updateToolbar();
+    refreshFileList();
+    clearChat();
+    $('status-img').textContent = name;
+    $('status-left').textContent = '已选择: ' + name;
+  } else {
+    // Analyze mode: need reference + artwork
+    // First click = reference, second click on a different file = artwork
+    if (!state.refFile) {
+      state.refFile = { url, name, type };
+      state.generatedImages = { original: { url, name } };
+      state.currentView = 'original';
+      updateViewer();
+      refreshFileList();
+      $('status-left').textContent = '参考照: ' + name + ' | 请再选择作品图';
+      addChatMessage('system', `参考照片已选择: <b>${name}</b>\n请再从左侧文件列表选择你的素描作品。`);
+      toast('参考照片已设置，请再选作品', 'info');
+    } else if (!state.artFile && (url !== state.refFile.url)) {
+      state.artFile = { url, name, type };
+      state.compareMode = true;
+      updateViewer();
+      refreshFileList();
+      $('status-left').textContent = `参考: ${state.refFile.name} | 作品: ${name} — 可以分析了`;
+      addChatMessage('system', `作品已选择: <b>${name}</b>\n点击上方「分析比例」或「分析明暗」按钮开始分析。`);
+      toast('作品已设置，点击分析按钮', 'success');
+    } else if (url === state.refFile?.url) {
+      // Re-clicking reference: reset
+      state.refFile = null; state.artFile = null;
+      state.generatedImages = {}; state.compareMode = false;
+      updateViewer(); refreshFileList(); clearChat();
+      $('status-left').textContent = '分析模式 — 选择参考照片和作品';
+      toast('已重置，请重新选择参考照片', 'info');
+    }
+  }
+}
+
+function guessViewType(name) {
+  if (name.includes('proportion')) return 'proportion';
+  if (name.includes('lineart')) return 'line-art';
+  if (name.includes('threetone')) return 'three-tone';
+  if (name.includes('sketch')) return 'grayscale-sketch';
+  return 'original';
+}
+
+// ====================== UPLOAD ======================
+async function uploadFiles(files) {
+  if (!files.length) return;
+  $('status-left').textContent = `上传中 (0/${files.length})...`;
+  let done = 0;
+  for (const file of files) {
+    const fd = new FormData(); fd.append('file', file);
+    try {
+      await fetch(API + '/api/files/upload', { method: 'POST', body: fd });
+      done++;
+      $('status-left').textContent = `上传中 (${done}/${files.length})...`;
+    } catch(e) { toast(`上传失败: ${file.name}`, 'error'); }
+  }
+  await refreshFileList();
+  $('status-left').textContent = `上传完成 (${done} 个文件)`;
+  toast(`成功上传 ${done} 个文件`, 'success');
+}
+
+// ====================== GENERATE ======================
+async function generateAll() {
+  if (!state.selectedFile || state.selectedFile.type !== 'uploads') {
+    toast('请先从左侧选择一个原始照片', 'info'); return;
+  }
+  // Need to fetch the actual file and re-upload it
+  const blob = await fetch(state.selectedFile.url).then(r => r.blob());
+  const fd = new FormData(); fd.append('file', blob, state.selectedFile.name);
+
+  $('status-left').textContent = '正在生成参考图...';
+  addChatMessage('system', '⏳ 正在生成四种参考图...');
+  try {
+    const data = await fetch(API + '/api/generate/all', { method: 'POST', body: fd }).then(r => r.json());
+    if (data.images) {
+      state.generatedImages = data.images;
+      state.generatedImages.original = state.selectedFile;
+      state.currentView = 'proportion';
+      updateViewer();
+      updateToolbar();
+      await refreshFileList();
+      $('status-left').textContent = '参考图生成完成';
+      // Edge case warnings
+      if (data.edge_case_warnings && data.edge_case_warnings.length) {
+        data.edge_case_warnings.forEach(w => addChatMessage('warning', '⚠️ ' + w));
+      }
+      if (!data.images.proportion) {
+        addChatMessage('teacher', '这张照片没检测到人脸，换一张正面清晰的照片试试。');
+      } else {
+        addChatMessage('teacher', '四种参考图已生成。切换上方的视图来查看不同的参考图，也可以点"对比"看原图和参考图的差异。');
+      }
+      toast('参考图生成完成', 'success');
+    }
+  } catch(e) {
+    toast('生成失败: ' + e.message, 'error');
+    $('status-left').textContent = '生成失败';
+  }
+}
+
+// ====================== ANALYZE ======================
+async function runAnalysis(type) {
+  if (!state.selectedFile) { toast('请先选择照片', 'info'); return; }
+
+  // For analysis, we need a reference (original) and artwork
+  // If we're in analyze mode, the user should select both
+  if (state.mode === 'analyze') {
+    addChatMessage('system', `⏳ 正在进行${type === 'proportion' ? '比例' : '黑白灰'}分析...`);
+    $('status-left').textContent = '分析中...';
+
+    // For now, use the selected file as both reference and artwork (user will upload both)
+    // Prompt user to select reference and artwork files
+    addChatMessage('system', '请分别选择参考照片和你的作品。在左侧文件列表中点击照片来设置。');
+    toast('请选择参考照片作为"当前选中"，然后点击分析按钮', 'info');
+    $('status-left').textContent = '就绪';
+    return;
+  }
+}
+
+// ====================== VIEWER ======================
+function updateViewer() {
+  const viewer = $('viewer');
+  const imgInfo = state.generatedImages[state.currentView];
+
+  if (!imgInfo || !imgInfo.url) {
+    viewer.innerHTML = `<div class="empty-viewer"><span class="big-icon">🖼️</span>选择照片后图片会显示在这里</div>`;
+    $('img-counter').textContent = '— / —';
+    return;
+  }
+
+  state.zoom = 1;
+  state.panX = 0; state.panY = 0;
+
+  // Analyze mode compare: reference vs artwork
+  if (state.mode === 'analyze' && state.refFile && state.artFile && state.compareMode) {
+    viewer.innerHTML = `
+      <div class="compare-container">
+        <div class="compare-pane">
+          <span class="label">📷 参考照片</span>
+          <img src="${state.refFile.url}" alt="参考照片">
+        </div>
+        <div class="compare-pane">
+          <span class="label">🎨 你的作品</span>
+          <img src="${state.artFile.url}" alt="作品">
+        </div>
+      </div>`;
+  } else if (state.compareMode && state.generatedImages.original && state.currentView !== 'original' && state.mode === 'generate') {
+    // Generate mode compare: original vs processed
+    viewer.innerHTML = `
+      <div class="compare-container">
+        <div class="compare-pane">
+          <span class="label">📷 原图</span>
+          <img src="${state.generatedImages.original.url}" alt="原图">
+        </div>
+        <div class="compare-pane">
+          <span class="label">${getViewLabel(state.currentView)}</span>
+          <img src="${imgInfo.url}" alt="${state.currentView}">
+        </div>
+      </div>`;
+  } else if (state.mode === 'analyze' && state.refFile && !state.artFile) {
+    // Only ref selected, show single image
+    viewer.innerHTML = `<img src="${state.refFile.url}" alt="参考照片"
+      style="transform: scale(${state.zoom}) translate(${state.panX}px, ${state.panY}px);">`;
+  } else {
+    viewer.innerHTML = `<img src="${imgInfo.url}" alt="${state.currentView}"
+      style="transform: scale(${state.zoom}) translate(${state.panX}px, ${state.panY}px);">`;
+  }
+
+  updateZoomDisplay();
+  updateToolbar();
+
+  // Update view-type select
+  const sel = $('view-type');
+  sel.value = state.currentView;
+  // Enable/disable options based on what's available
+  for (const opt of sel.options) {
+    opt.disabled = !state.generatedImages[opt.value];
+    // Always enable 'original' if we have it
+    if (opt.value === 'original' && state.generatedImages.original) opt.disabled = false;
+  }
+  $('img-counter').textContent = getViewLabel(state.currentView);
+}
+
+function updateZoomDisplay() {
+  $('zoom-level').textContent = Math.round(state.zoom * 100) + '%';
+}
+
+function updateToolbar() {
+  const hasImg = !!(state.generatedImages[state.currentView]);
+  $('btn-compare').classList.toggle('active', state.compareMode);
+  $('btn-download').disabled = !hasImg;
+
+  // Mode-specific buttons
+  const isGen = state.mode === 'generate';
+  $('btn-generate').style.display = isGen ? '' : 'none';
+  $('btn-analyze-prop').style.display = !isGen ? '' : 'none';
+  $('btn-analyze-val').style.display = !isGen ? '' : 'none';
+  $('status-mode').textContent = isGen ? '参考图生成模式' : '作品分析模式';
+}
+
+function getViewLabel(view) {
+  const labels = { original: '原图', proportion: '比例图', 'line-art': '线稿图',
+    'three-tone': '三色阶图', 'grayscale-sketch': '灰度素描' };
+  return labels[view] || view;
+}
+
+function setView(view) {
+  state.currentView = view;
+  state.compareMode = false;
+  updateViewer();
+}
+
+// ====================== ZOOM & PAN ======================
+function zoomIn() { state.zoom = Math.min(5, state.zoom + 0.25); applyZoom(); }
+function zoomOut() { state.zoom = Math.max(0.1, state.zoom - 0.25); applyZoom(); }
+function zoomFit() { state.zoom = 1; state.panX = 0; state.panY = 0; applyZoom(); updateZoomDisplay(); }
+
+function applyZoom() {
+  const img = document.querySelector('#viewer img');
+  if (img) {
+    img.style.transform = `scale(${state.zoom}) translate(${state.panX}px, ${state.panY}px)`;
+  }
+  updateZoomDisplay();
+}
+
+// ====================== CHAT ======================
+function addChatMessage(type, content, action) {
+  const msgs = $('chat-messages');
+  // Remove empty state
+  const empty = msgs.querySelector('.chat-empty');
+  if (empty) empty.remove();
+
+  const classes = { teacher: 'teacher', 'finding-critical': 'finding-critical',
+    'finding-suggestion': 'finding-suggestion', system: 'system', warning: 'warning' };
+  const headers = { teacher: '👨‍🏫 老师', 'finding-critical': '⚠️ 需要修正',
+    'finding-suggestion': '💡 建议', system: '系统', warning: '⚠️ 注意' };
+
+  const div = document.createElement('div');
+  div.className = 'chat-msg ' + (classes[type] || 'system');
+  div.innerHTML = `<div class="msg-header">${headers[type] || ''}</div>
+    <div>${content}</div>${action ? `<div class="msg-action">✏️ ${action}</div>` : ''}`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function clearChat() {
+  $('chat-messages').innerHTML = '<div class="chat-empty">选择照片并生成参考图或进行分析后，<br>画室老师的点评会出现在这里</div>';
+}
+
+function displayAnalysisInChat(data) {
+  clearChat();
+  if (!data) return;
+
+  // Edge case warnings
+  if (data.edge_case_warnings) {
+    data.edge_case_warnings.forEach(w => addChatMessage('warning', w));
+  }
+
+  // Summary
+  if (data.summary) {
+    addChatMessage('teacher', data.summary);
+  }
+
+  // Findings
+  if (data.findings) {
+    data.findings.forEach(f => {
+      addChatMessage(f.severity === 'critical' ? 'finding-critical' : 'finding-suggestion',
+        `<b>${f.region}</b>: ${f.content}`, f.action);
+    });
+  }
+
+  // Next step
+  if (data.next_step) {
+    addChatMessage('system', '📌 ' + data.next_step);
+  }
+}
+
+// ====================== CONTEXT MENU ======================
+function showContextMenu(x, y) {
+  const menu = $('context-menu');
+  menu.style.display = 'block';
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+}
+function hideContextMenu() { $('context-menu').style.display = 'none'; }
+
+// ====================== TOAST ======================
+function toast(msg, type) {
+  const t = document.createElement('div');
+  t.className = 'toast ' + type;
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = '.3s'; }, 2000);
+  setTimeout(() => t.remove(), 2500);
+}
+
+// ====================== RESIZE ======================
+function initResize(handleId, panelId, minSize, direction) {
+  const handle = $(handleId);
+  let startX, startSize;
+  handle.addEventListener('mousedown', e => {
+    startX = e.clientX;
+    const panel = $(panelId);
+    startSize = panel.getBoundingClientRect().width;
+    handle.classList.add('active');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const move = e => {
+      const dx = e.clientX - startX;
+      const newSize = direction === 'left' ? startSize + dx : startSize - dx;
+      if (newSize >= minSize && newSize <= 500) {
+        panel.style.width = newSize + 'px';
+      }
+    };
+    const up = () => {
+      handle.classList.remove('active');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  });
+}
+
+// ====================== MODE SWITCH ======================
+function switchMode(mode) {
+  state.mode = mode;
+  state.selectedFile = null;
+  state.refFile = null;
+  state.artFile = null;
+  state.generatedImages = {};
+  state.currentView = 'original';
+  state.compareMode = false;
+  state.analysisResult = null;
+  state.zoom = 1;
+  document.querySelectorAll('.activity-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector(`[data-panel="${mode}"]`).classList.add('active');
+  updateViewer();
+  updateToolbar();
+  refreshFileList();
+  clearChat();
+
+  if (mode === 'analyze') {
+    $('status-mode').textContent = '作品分析模式';
+    $('status-left').textContent = '分析模式 — 点选参考照片，再点选作品';
+    addChatMessage('system', '📋 <b>使用步骤</b>\n1. 左侧文件列表点一张照片作为<b>参考照</b>\n2. 再点另一张作为<b>你的作品</b>\n3. 点击「分析比例」或「分析明暗」');
+    // Show both uploads sections
+  } else {
+    $('status-mode').textContent = '参考图生成模式';
+    $('status-left').textContent = '就绪 — 选择照片后点击「生成参考图」';
+  }
+}
+
+// ====================== DOWNLOAD ======================
+function downloadCurrent() {
+  const imgInfo = state.generatedImages[state.currentView];
+  if (!imgInfo || !imgInfo.url) return;
+  const a = document.createElement('a');
+  a.href = imgInfo.url;
+  a.download = state.currentView + '_' + (imgInfo.name || 'image.jpg');
+  a.click();
+  toast('下载中...', 'info');
+}
+
+// ====================== EVENT BINDINGS ======================
+// Activity bar
+document.querySelectorAll('.activity-btn').forEach(btn => {
+  btn.addEventListener('click', () => switchMode(btn.dataset.panel));
+});
+
+// View type selector
+$('view-type').addEventListener('change', e => setView(e.target.value));
+
+// Navigation
+$('btn-prev').addEventListener('click', () => {
+  const views = ['original', 'proportion', 'line-art', 'three-tone', 'grayscale-sketch'];
+  const idx = views.indexOf(state.currentView);
+  const prev = views[(idx - 1 + views.length) % views.length];
+  if (state.generatedImages[prev]) setView(prev);
+});
+$('btn-next').addEventListener('click', () => {
+  const views = ['original', 'proportion', 'line-art', 'three-tone', 'grayscale-sketch'];
+  const idx = views.indexOf(state.currentView);
+  const next = views[(idx + 1) % views.length];
+  if (state.generatedImages[next]) setView(next);
+});
+
+// Keyboard navigation
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'ArrowLeft') $('btn-prev').click();
+  if (e.key === 'ArrowRight') $('btn-next').click();
+});
+
+// Compare mode
+$('btn-compare').addEventListener('click', () => {
+  if (state.currentView === 'original') { toast('切换到参考图视图才能对比', 'info'); return; }
+  state.compareMode = !state.compareMode;
+  updateViewer();
+});
+
+// Zoom buttons
+$('btn-zoom-in').addEventListener('click', zoomIn);
+$('btn-zoom-out').addEventListener('click', zoomOut);
+$('btn-zoom-fit').addEventListener('click', zoomFit);
+
+// Mouse wheel zoom
+$('viewer').addEventListener('wheel', e => {
+  if (e.ctrlKey) {
+    e.preventDefault();
+    if (e.deltaY < 0) zoomIn(); else zoomOut();
+  }
+}, { passive: false });
+
+// Pan with mouse drag
+$('viewer').addEventListener('mousedown', e => {
+  if (e.target.tagName === 'IMG' && state.zoom > 1) {
+    state.isPanning = true;
+    state.panStartX = e.clientX - state.panX;
+    state.panStartY = e.clientY - state.panY;
+    $('viewer').classList.add('dragging');
+  }
+});
+document.addEventListener('mousemove', e => {
+  if (state.isPanning) {
+    state.panX = e.clientX - state.panStartX;
+    state.panY = e.clientY - state.panStartY;
+    applyZoom();
+  }
+});
+document.addEventListener('mouseup', () => {
+  state.isPanning = false;
+  $('viewer').classList.remove('dragging');
+});
+
+// Context menu
+$('viewer').addEventListener('contextmenu', e => {
+  if (e.target.tagName === 'IMG') {
+    e.preventDefault();
+    showContextMenu(e.clientX, e.clientY);
+  }
+});
+document.addEventListener('click', hideContextMenu);
+$('context-menu').addEventListener('click', e => {
+  const action = e.target.closest('.menu-item')?.dataset.action;
+  if (action === 'download') downloadCurrent();
+  if (action === 'copy') { navigator.clipboard.writeText(state.generatedImages[state.currentView]?.url || ''); toast('已复制', 'info'); }
+  if (action === 'zoom-in') zoomIn();
+  if (action === 'zoom-out') zoomOut();
+  if (action === 'zoom-fit') zoomFit();
+  hideContextMenu();
+});
+
+// Generate button
+$('btn-generate').addEventListener('click', generateAll);
+
+// Analyze buttons
+$('btn-analyze-prop').addEventListener('click', () => analyzeProportion());
+$('btn-analyze-val').addEventListener('click', () => analyzeValue());
+
+async function analyzeProportion() {
+  if (!state.refFile || !state.artFile) {
+    addChatMessage('system', '需要两张图片：先在左侧文件列表点选<b>参考照片</b>，再点选<b>你的作品</b>。');
+    toast('请先选择参考照片和作品', 'info'); return;
+  }
+  addChatMessage('system', '⏳ 正在进行比例分析...');
+  $('status-left').textContent = '比例分析中...';
+  try {
+    const refBlob = await fetch(state.refFile.url).then(r => r.blob());
+    const artBlob = await fetch(state.artFile.url).then(r => r.blob());
+    const fd = new FormData();
+    fd.append('reference', refBlob, state.refFile.name);
+    fd.append('artwork', artBlob, state.artFile.name);
+    const data = await fetch(API + '/api/analyze/proportion', { method: 'POST', body: fd }).then(r => r.json());
+    state.analysisResult = data;
+    displayAnalysisInChat(data);
+    $('status-left').textContent = '比例分析完成';
+    toast('比例分析完成', 'success');
+  } catch(e) {
+    addChatMessage('system', '❌ 分析失败: ' + e.message);
+    toast('分析失败', 'error');
+    $('status-left').textContent = '分析失败';
+  }
+}
+
+async function analyzeValue() {
+  if (!state.refFile || !state.artFile) {
+    addChatMessage('system', '需要两张图片：先在左侧文件列表点选<b>参考照片</b>，再点选<b>你的作品</b>。');
+    toast('请先选择参考照片和作品', 'info'); return;
+  }
+  addChatMessage('system', '⏳ 正在进行黑白灰分析...');
+  $('status-left').textContent = '黑白灰分析中...';
+  try {
+    const refBlob = await fetch(state.refFile.url).then(r => r.blob());
+    const artBlob = await fetch(state.artFile.url).then(r => r.blob());
+    const fd = new FormData();
+    fd.append('reference', refBlob, state.refFile.name);
+    fd.append('artwork', artBlob, state.artFile.name);
+    const data = await fetch(API + '/api/analyze/value', { method: 'POST', body: fd }).then(r => r.json());
+    state.analysisResult = data;
+    displayAnalysisInChat(data);
+    // Also show distribution stats
+    if (data.raw_distribution) {
+      const r = data.raw_distribution.reference, a = data.raw_distribution.artwork;
+      if (r && a) {
+        addChatMessage('system',
+          `📊 <b>色阶分布</b><br>参考: 暗${(r.dark*100).toFixed(0)}% 灰${(r.mid*100).toFixed(0)}% 亮${(r.light*100).toFixed(0)}%<br>作品: 暗${(a.dark*100).toFixed(0)}% 灰${(a.mid*100).toFixed(0)}% 亮${(a.light*100).toFixed(0)}%<br>对比度比值: ${data.contrast_ratio || '—'}`);
+      }
+    }
+    $('status-left').textContent = '黑白灰分析完成';
+    toast('明暗分析完成', 'success');
+  } catch(e) {
+    addChatMessage('system', '❌ 分析失败: ' + e.message);
+    toast('分析失败', 'error');
+    $('status-left').textContent = '分析失败';
+  }
+}
+
+// Upload button
+$('btn-upload').addEventListener('click', () => $('hidden-file-input').click());
+$('hidden-file-input').addEventListener('change', e => uploadFiles(e.target.files));
+$('btn-refresh').addEventListener('click', refreshFileList);
+
+// Drop zone
+const dropZone = $('drop-zone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  uploadFiles(e.dataTransfer.files);
+});
+
+// Sidebar section collapse
+document.querySelectorAll('.file-section-title').forEach(el => {
+  el.addEventListener('click', () => {
+    el.classList.toggle('collapsed');
+    el.nextElementSibling.classList.toggle('collapsed');
+  });
+});
+
+// Resize handles
+initResize('resize-sidebar', 'sidebar', 180, 'left');
+initResize('resize-chat', 'chat-panel', 240, 'right');
+
+// ====================== INIT ======================
+refreshFileList();
+switchMode('generate');
+</script>
+</body>
+</html>
